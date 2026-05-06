@@ -63,6 +63,23 @@ describe("isClaudeTransientUpstreamError", () => {
     ).toBe(true);
   });
 
+  it("classifies the HTTP 200 empty-body error as transient (Fix 1)", () => {
+    expect(
+      isClaudeTransientUpstreamError({
+        parsed: {
+          is_error: true,
+          stop_reason: "stop_sequence",
+          result: "API Error: API returned an empty or malformed response (HTTP 200)",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isClaudeTransientUpstreamError({
+        errorMessage: "API returned an empty or malformed response (HTTP 200)",
+      }),
+    ).toBe(true);
+  });
+
   it("does not classify login/auth failures as transient", () => {
     expect(
       isClaudeTransientUpstreamError({

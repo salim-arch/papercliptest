@@ -59,6 +59,71 @@ import { SANDBOX_INSTALL_COMMAND } from "../index.js";
 
 const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
+// Fix 3: Module-level concurrency gate across all claude_local adapter runs.
+const MAX_CONCURRENT_RUNS = parseInt(process.env.CLAUDE_LOCAL_MAX_CONCURRENT ?? "8", 10);
+let _inFlightRunCount = 0;
+const _pendingRunQueue: Array<() => void> = [];
+
+function _acquireConcurrencySlot(): Promise<void> {
+  if (_inFlightRunCount < MAX_CONCURRENT_RUNS) {
+    _inFlightRunCount++;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    _pendingRunQueue.push(resolve);
+  });
+}
+
+function _releaseConcurrencySlot(): void {
+  const next = _pendingRunQueue.shift();
+  if (next) {
+    next(); // The queued waiter inherits the slot without changing the count.
+  } else {
+    _inFlightRunCount--;
+  }
+}
+
+// Fix 4: Disk-backed checkpoint for session ID survival across server restarts.
+const CHECKPOINT_DIR =
+  process.env.CLAUDE_LOCAL_CHECKPOINT_DIR ?? "/tmp/paperclip-claude-checkpoints";
+
+interface _ClaudeCheckpoint {
+  runId: string;
+  sessionId: string;
+  cwd: string;
+  promptBundleKey: string;
+  savedAt: string;
+}
+
+async function _readCheckpoint(agentId: string): Promise<_ClaudeCheckpoint | null> {
+  try {
+    const filePath = path.join(CHECKPOINT_DIR, `${agentId}.json`);
+    const raw = await fs.readFile(filePath, "utf8");
+    return JSON.parse(raw) as _ClaudeCheckpoint;
+  } catch {
+    return null;
+  }
+}
+
+async function _writeCheckpoint(agentId: string, data: _ClaudeCheckpoint): Promise<void> {
+  try {
+    await fs.mkdir(CHECKPOINT_DIR, { recursive: true });
+    const filePath = path.join(CHECKPOINT_DIR, `${agentId}.json`);
+    await fs.writeFile(filePath, JSON.stringify(data), "utf8");
+  } catch {
+    // Non-fatal: checkpoint is a best-effort safety net.
+  }
+}
+
+async function _clearCheckpoint(agentId: string): Promise<void> {
+  try {
+    const filePath = path.join(CHECKPOINT_DIR, `${agentId}.json`);
+    await fs.unlink(filePath);
+  } catch {
+    // Non-fatal.
+  }
+}
+
 interface ClaudeExecutionInput {
   runId: string;
   agent: AdapterExecutionContext["agent"];
@@ -537,7 +602,23 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     hasMatchingPromptBundle &&
     (runtimeSessionCwd.length === 0 || path.resolve(runtimeSessionCwd) === path.resolve(effectiveExecutionCwd)) &&
     adapterExecutionTargetSessionMatches(runtimeRemoteExecution, executionTarget);
-  const sessionId = canResumeSession ? runtimeSessionId : null;
+  // Fix 4: If runtime has no resumable session, check disk checkpoint for a surviving session.
+  let checkpointSessionId: string | null = null;
+  if (!canResumeSession && !executionTargetIsRemote) {
+    const checkpoint = await _readCheckpoint(agent.id);
+    if (
+      checkpoint?.sessionId &&
+      checkpoint.cwd === effectiveExecutionCwd &&
+      (checkpoint.promptBundleKey.length === 0 || checkpoint.promptBundleKey === promptBundle.bundleKey)
+    ) {
+      checkpointSessionId = checkpoint.sessionId;
+      await onLog(
+        "stdout",
+        `[paperclip] Resuming orphaned Claude session "${checkpointSessionId}" from disk checkpoint (previous run: ${checkpoint.runId}).\n`,
+      );
+    }
+  }
+  const sessionId = canResumeSession ? runtimeSessionId : checkpointSessionId;
   if (
     executionTargetIsRemote &&
     runtimeSessionId &&
@@ -864,6 +945,8 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     };
   };
 
+  // Fix 3: Gate concurrent starts — queue when at the limit.
+  await _acquireConcurrencySlot();
   try {
     const initial = await runAttempt(sessionId ?? null);
     if (
@@ -878,11 +961,38 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         `[paperclip] Claude resume session "${sessionId}" is unavailable; retrying with a fresh session.\n`,
       );
       const retry = await runAttempt(null);
-      return toAdapterResult(retry, { fallbackSessionId: null, clearSessionOnMissingSession: true });
+      const retryResult = toAdapterResult(retry, { fallbackSessionId: null, clearSessionOnMissingSession: true });
+      // Fix 4: Persist the new session from the fresh retry.
+      if (retryResult.sessionId && !executionTargetIsRemote) {
+        void _writeCheckpoint(agent.id, {
+          runId,
+          sessionId: retryResult.sessionId,
+          cwd: effectiveExecutionCwd,
+          promptBundleKey: promptBundle.bundleKey,
+          savedAt: new Date().toISOString(),
+        });
+      } else if (!retryResult.sessionId && !executionTargetIsRemote) {
+        void _clearCheckpoint(agent.id);
+      }
+      return retryResult;
     }
 
-    return toAdapterResult(initial, { fallbackSessionId: runtimeSessionId || runtime.sessionId });
+    const result = toAdapterResult(initial, { fallbackSessionId: runtimeSessionId || runtime.sessionId });
+    // Fix 4: Persist checkpoint when we have a live session ID.
+    if (result.sessionId && !executionTargetIsRemote) {
+      void _writeCheckpoint(agent.id, {
+        runId,
+        sessionId: result.sessionId,
+        cwd: effectiveExecutionCwd,
+        promptBundleKey: promptBundle.bundleKey,
+        savedAt: new Date().toISOString(),
+      });
+    } else if (!result.sessionId && !executionTargetIsRemote) {
+      void _clearCheckpoint(agent.id);
+    }
+    return result;
   } finally {
+    _releaseConcurrencySlot();
     if (paperclipBridge) {
       await paperclipBridge.stop();
     }
