@@ -18,6 +18,7 @@ import { useDialogActions } from "@/context/DialogContext";
 import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "../context/SidebarContext";
+import { useTranslation } from "react-i18next";
 import { CompanyPatternIcon } from "./CompanyPatternIcon";
 
 interface SidebarCompanyMenuProps {
@@ -42,6 +43,7 @@ export function SidebarCompanyMenu({ open: controlledOpen, onOpenChange }: Sideb
   const { companies, selectedCompany, setSelectedCompanyId } = useCompany();
   const { openOnboarding } = useDialogActions();
   const { isMobile, setSidebarOpen } = useSidebar();
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const open = controlledOpen ?? internalOpen;
@@ -95,12 +97,13 @@ export function SidebarCompanyMenu({ open: controlledOpen, onOpenChange }: Sideb
         <Button
           variant="ghost"
           className="h-9 flex-1 justify-start gap-2 px-2 text-left"
-          aria-label={selectedCompany ? `Open ${selectedCompany.name} workspace switcher` : "Open workspace switcher"}
+          aria-label={selectedCompany ? t("sidebarCompanyMenu.openMenuFor", { name: selectedCompany.name }) : t("sidebarCompanyMenu.openCompanyMenu")}
+          disabled={!selectedCompany}
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
             {selectedCompany ? <WorkspaceIcon company={selectedCompany} /> : null}
             <span className="truncate text-sm font-bold text-foreground">
-              {selectedCompany?.name ?? "Select workspace"}
+              {selectedCompany?.name ?? t("sidebarCompanyMenu.selectCompany")}
             </span>
           </span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
@@ -108,7 +111,7 @@ export function SidebarCompanyMenu({ open: controlledOpen, onOpenChange }: Sideb
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-64 p-1">
         <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-semibold uppercase text-muted-foreground">
-          Switch workspace
+          {t("sidebarCompanyMenu.switchWorkspace")}
         </DropdownMenuLabel>
         <div className="max-h-72 overflow-y-auto">
           {sidebarCompanies.map((company) => {
@@ -129,27 +132,27 @@ export function SidebarCompanyMenu({ open: controlledOpen, onOpenChange }: Sideb
             );
           })}
           {sidebarCompanies.length === 0 ? (
-            <DropdownMenuItem disabled>No workspaces</DropdownMenuItem>
+            <DropdownMenuItem disabled>{t("sidebarCompanyMenu.noWorkspaces")}</DropdownMenuItem>
           ) : null}
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={addCompany} className="gap-2 py-2 text-muted-foreground">
           <Plus className="size-4" />
-          <span>Add company...</span>
+          <span>{t("sidebarCompanyMenu.addCompany")}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/company/settings/invites" onClick={closeNavigationChrome}>
             <UserPlus className="size-4" />
             <span className="truncate">
-              {selectedCompany ? `Invite people to ${selectedCompany.name}` : "Invite people"}
+              {selectedCompany ? t("sidebarCompanyMenu.invitePeopleTo", { companyName: selectedCompany.name }) : t("sidebarCompanyMenu.invitePeople")}
             </span>
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link to="/company/settings" onClick={closeNavigationChrome}>
             <Settings className="size-4" />
-            <span>Company settings</span>
+            <span>{t("sidebar.companySettings", { ns: "navigation" })}</span>
           </Link>
         </DropdownMenuItem>
         {session?.session ? (
@@ -161,7 +164,7 @@ export function SidebarCompanyMenu({ open: controlledOpen, onOpenChange }: Sideb
               disabled={signOutMutation.isPending}
             >
               <LogOut className="size-4" />
-              <span>{signOutMutation.isPending ? "Signing out..." : "Sign out"}</span>
+              <span>{signOutMutation.isPending ? t("accountMenu.signingOut") : t("accountMenu.signOut")}</span>
             </DropdownMenuItem>
           </>
         ) : null}
