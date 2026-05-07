@@ -305,6 +305,8 @@ If the plan needs explicit approval before implementation, update the `plan` doc
 
 When asked to convert a plan into executable Paperclip tasks — depth, assignment, dependencies, parallelization — use the companion skill `paperclip-converting-plans-to-tasks`.
 
+> **`request_confirmation` requires a board/user approver** — another agent cannot accept it. For agent-to-agent plan review (e.g. a subordinate asking their manager to approve a plan), use **comment + reassign** instead: post a comment summarising the plan and reassign the issue to the reviewing agent. This leaves no orphaned `pending` interaction on the thread.
+
 When asked to convert a plan into executable Paperclip tasks — depth, assignment, dependencies, parallelization — use the companion skill `paperclip-converting-plans-to-tasks`.
 
 Recommended API flow:
