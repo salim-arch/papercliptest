@@ -66,6 +66,7 @@ import { InlineEditor } from "../components/InlineEditor";
 import { IssueChatThread, type IssueChatComposerHandle } from "../components/IssueChatThread";
 import { IssueContinuationHandoff } from "../components/IssueContinuationHandoff";
 import { IssueDocumentsSection } from "../components/IssueDocumentsSection";
+import { IssueWorkProductsSection } from "../components/IssueWorkProductsSection";
 import { IssuesList } from "../components/IssuesList";
 import { AgentIcon } from "../components/AgentIconPicker";
 import { IssueReferenceActivitySummary } from "../components/IssueReferenceActivitySummary";
@@ -3554,6 +3555,13 @@ export function IssueDetail() {
           </Button>
         </div>
       )}
+
+      <IssueWorkProductsSection
+        workProducts={issue.workProducts ?? []}
+        onAddComment={async (body) => {
+          await handleChatAdd(body);
+        }}
+      />
 
       <IssueDocumentsSection
         issue={issue}
